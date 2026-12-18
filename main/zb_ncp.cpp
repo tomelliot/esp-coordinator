@@ -1,4 +1,5 @@
 #include "zb_ncp.h"
+#include "gp_proxy.h"
 #include "boot_guard.h"
 #include "commands.h"
 #include "protocol.h"
@@ -322,6 +323,7 @@ esp_err_t zb_ncp::init_int() {
     // before zboss_start_no_autostart() — once the stack reaches the
     // "joined" state from NVRAM, the setters refuse with INVALID_STATE.
     apply_pending_restore();
+    gp_proxy::init();
 
     zboss_start_no_autostart();
 
@@ -855,6 +857,9 @@ extern "C" void zboss_signal_handler(zb_uint8_t param)
                 } else {
                     ESP_LOGI(TAG, "restore: persisted ZB_IB_COUNTERS (frame counter)");
                 }
+            } else {
+                // A new network, not a restored one: its host knows no switches.
+                gp_proxy::forget_all();
             }
         }
 

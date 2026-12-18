@@ -44,3 +44,10 @@ idf_component_register(SRC_DIRS "."
 # nicht am Component-Lib-Target).
 add_custom_target(version_hdr ALL DEPENDS "${VERSION_HDR_OUT}")
 add_dependencies(${COMPONENT_LIB} version_hdr)
+
+# Green Power: take every GP frame between the stack's network layer (nwk_main) and its
+# GP stub, see gp_proxy.cpp. The root CMakeLists.txt checks that this still catches the
+# call, because the linker silently ignores --wrap for a symbol nobody references.
+if(CONFIG_NCP_GREEN_POWER)
+    target_link_options(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=zb_gp_mcps_data_indication")
+endif()

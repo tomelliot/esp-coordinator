@@ -1973,7 +1973,7 @@ struct zb_ncp::cmd_handle<APSDE_DATA_REQ> : request_cmd_resolver<APSDE_DATA_REQ,
 //         {name: 'txTime', type: DataType.UINT32},
 //         {name: 'dstAddrMode', type: DataType.UINT8},
 
-    static void handle_response(ResolveStrategy::request_t& req,const zb_apsde_data_resp_t* resp) {
+    static void handle_response(const zb_ncp::cmd_t& src_cmd,const zb_apsde_data_resp_t* resp) {
     	// C1: worst case = mode-2/3 unicast confirm: cmd_t | category(1) |
     	// status(1) | ieee(8) | dst_endpoint(1, only for dst_addr_mode 2/3) |
     	// src_endpoint(1) | tx_time(4) | dst_addr_mode(1). The old size omitted
@@ -1981,7 +1981,7 @@ struct zb_ncp::cmd_handle<APSDE_DATA_REQ> : request_cmd_resolver<APSDE_DATA_REQ,
     	// every APSDE confirm.
     	uint8_t outdata[sizeof(zb_ncp::cmd_t)+1+1+8+1+1+4+1];
     	zb_ncp::cmd_t* out_cmd = reinterpret_cast<zb_ncp::cmd_t*>(outdata);
-        *out_cmd = req.cmd;
+        *out_cmd = src_cmd;
         out_cmd->type = zb_ncp::RESPONSE;
         auto out = reinterpret_cast<uint8_t*>(out_cmd+1);
         *out++ = STATUS_CATEGORY_APS;
@@ -2021,7 +2021,7 @@ struct zb_ncp::cmd_handle<APSDE_DATA_REQ> : request_cmd_resolver<APSDE_DATA_REQ,
             } else if (ResolveStrategy::resolve_take_at(sent.idx, sent.old, req)) {
             	ESP_LOGD(TAG,"%s::aps_user_payload_callback %d",Cmd::name,int(req.tsn));
 	        	if (ind->status == 0) {
-	        		 Cmd::handle_response(req,ind);
+	        		 Cmd::handle_response(req.cmd,ind);
 	        	} else {
 	        		report_ret_failed(req.cmd,ind->status);
 	        	}
@@ -2158,6 +2158,45 @@ struct zb_ncp::cmd_handle<APSDE_DATA_REQ> : request_cmd_resolver<APSDE_DATA_REQ,
     	req.t_exec = xTaskGetTickCount();
     	req.state = ResolveStrategy::request_t::S_EXEC;
     }
+    // Green Power commands from the host (pairing, commissioning mode). A broadcast is
+    // for every proxy in the network: the local one takes note, the stack still sends
+    // it. One addressed to this coordinator ends here: the stack has no use for it, and
+    // the host needs a success answer before it lists a new switch as joined.
+    // Returns true if the request is answered.
+    static bool process_green_power(const zb_ncp::cmd_t& cmd, const apsde_data_req_base_t& base,
+                                    const uint8_t* data, size_t data_len) {
+        // The profile is not checked: herdsman sends the unicast with 0x0104.
+        if (base.cluster_id != gp_proxy::CLUSTER_ID || base.dst_endpoint != gp_proxy::ENDPOINT) {
+            return false;
+        }
+        zb_addr_u dst;
+        memcpy(&dst, base.addr_data, sizeof(base.addr_data));
+        zb_ieee_addr_t own;
+        zb_get_long_address(own);
+        const bool to_self =
+            (base.addr_mode == ZB_APS_ADDR_MODE_64_ENDP_PRESENT && memcmp(dst.addr_long, own, sizeof(own)) == 0) ||
+            (base.addr_mode == ZB_APS_ADDR_MODE_16_ENDP_PRESENT && dst.addr_short == 0x0000);
+        const bool broadcast = base.addr_mode == ZB_APS_ADDR_MODE_16_ENDP_PRESENT &&
+                               ZB_NWK_IS_ADDRESS_BROADCAST(dst.addr_short);
+        if (!to_self && !broadcast) {
+            return false;
+        }
+        const auto result = gp_proxy::on_host_command(data, data_len);
+        if (broadcast || result == gp_proxy::result::not_handled) {
+            return false;
+        }
+        if (result == gp_proxy::result::ok) {
+            zb_apsde_data_resp_t resp = {};
+            memcpy(resp.addr, base.addr_data, sizeof(resp.addr));
+            resp.dst_endpoint = base.dst_endpoint;
+            resp.src_endpoint = base.src_endpoint;
+            resp.dst_addr_mode = base.addr_mode;
+            handle_response(cmd, &resp);
+        } else {
+            report_failed(cmd, result == gp_proxy::result::no_space ? GENERIC_NO_RESOURCES : GENERIC_INVALID_PARAMETER);
+        }
+        return true;
+    }
     static void process(const zb_ncp::cmd_t& cmd, const void *buffer, size_t len) {
     	// Smallest acceptable frame: nep header (no dst_endpoint), zero data bytes.
     	if (len < sizeof(apsde_data_req_arg_nep_t)) {
@@ -2207,6 +2246,11 @@ struct zb_ncp::cmd_handle<APSDE_DATA_REQ> : request_cmd_resolver<APSDE_DATA_REQ,
     		ESP_LOGE(TAG,"APSDE_DATA_REQ: dataLength %u too small for ZCL header",
     		         unsigned(arg->dataLength));
     		report_failed(cmd,GENERIC_INVALID_PARAMETER);
+    		return;
+    	}
+
+    	if (arg->paramLength == 21 &&
+    	    process_green_power(cmd, arg->base, static_cast<const uint8_t*>(buffer) + hdr_size, actual_data_len)) {
     		return;
     	}
 

@@ -124,6 +124,19 @@ serial:
 Unlike the coexistence build above, this splits the two jobs across two chips — the H2 does nothing but 802.15.4, the S3 does nothing but network.
 
 
+## Zigbee Green Power: battery-less switches
+
+Battery-less switches such as the EnOcean PTM 215Z (Friends of Hue) normally need a Green Power capable router, e.g. a Hue bulb, to reach the coordinator. With `CONFIG_NCP_GREEN_POWER` (default on) the coordinator receives them directly if they are in radio range.
+
+*   **Pairing:** permit joining in Zigbee2MQTT, then trigger pairing on the switch on the channel of your network. Nothing else to configure.
+*   **Security:** every press is checked against the key from pairing. Unknown switches, wrong signatures and replayed presses are dropped in the firmware; Zigbee2MQTT itself does not check this kind of signature.
+*   **Supported:** switches with a 4-byte source ID that sign their frames (security level 2) and do not expect replies, at most 32. Other types are not offered to the host when pairing.
+*   **Storage:** keys and counters are in NVS. They are part of a raw backup (`GET_NETWORK_BACKUP`) but not of a structured one. After moving to another stick without a raw restore, and after forming a new network, pair the switches again.
+
+Protocol logic: `main/gp_core.cpp` (tested on a PC, see `test/gp_proxy`); connection to the stack: `main/gp_proxy.cpp`.
+
+---
+
 ## Zigbee2MQTT Integration & Hardware Migration
 
 While this coordinator works perfectly with the standard Zigbee2MQTT release, **we highly recommend using our customized Docker image** (`ghcr.io/tostmann/zigbee2mqtt-esp32:latest`).

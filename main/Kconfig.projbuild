@@ -107,6 +107,23 @@ menu "Zigbee Network Co-processor"
             both levels, both pins are left as plain inputs. The check is
             skipped when an NCP UART pin is GPIO3 or GPIO14.
 
+    config NCP_GREEN_POWER
+        bool "Zigbee Green Power: receive battery-less switches directly"
+        default y
+        help
+            Act as a Green Power proxy for the host: frames of battery-less
+            switches in radio range of this coordinator are verified and
+            passed to the host, without a Green Power capable router (e.g. a
+            Hue bulb) in between. Pairing is done by the host (Zigbee2MQTT:
+            permit join, then pair the switch).
+
+            Supported are switches with a 4-byte source ID that sign their
+            frames (security level 2) and do not listen for replies, e.g.
+            EnOcean PTM 215Z. At most 32. Their keys are kept in NVS and are
+            therefore part of a raw network backup.
+
+            Without this option only the ZBOSS library handles such frames.
+
 endmenu
 
 menu "Zigbee"

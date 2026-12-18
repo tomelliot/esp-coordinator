@@ -17,3 +17,14 @@ if(NOT IDF_TARGET STREQUAL "esp32c6" AND NOT IDF_TARGET STREQUAL "esp32c5" AND N
         "Run 'idf.py set-target esp32c6' (primary), 'idf.py set-target esp32c5' "
         "or 'idf.py set-target esp32h2' first.")
 endif()
+
+# See main/CMakeLists.txt: fail the build if a library update renames the function that
+# the Green Power proxy intercepts.
+if(CONFIG_NCP_GREEN_POWER)
+    idf_build_get_property(elf EXECUTABLE)
+    add_custom_command(TARGET ${elf} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DELF=$<TARGET_FILE:${elf}>
+                -DSYMBOL=__wrap_zb_gp_mcps_data_indication
+                -P ${CMAKE_SOURCE_DIR}/scripts/check_symbol.cmake
+        VERBATIM)
+endif()
