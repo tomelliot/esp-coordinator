@@ -77,3 +77,4 @@ LAB_WIFI*
 !/test/permit_gate_check.py
 !/test/routing_gate_check.py
 !/test/smoke_structured_backup.py
+!/test/gp_proxy/
